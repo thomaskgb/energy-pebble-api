@@ -22,11 +22,14 @@ server. Do not register a self-hosted runner for this repo again.
   the terminal and `~/.ssh/rc`. The forced command runs whatever the client asks.
 - **The script** reads no arguments, no stdin and no `SSH_ORIGINAL_COMMAND`.
   Someone who steals the key can start a deploy of `main`, nothing else.
-- **The secrets** `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` belong to the GitHub
-  environment `production`, which only the branch `main` may use.
+- **The secrets** `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and `DEPLOY_HOST` belong
+  to the GitHub environment `production`, which only the branch `main` may use.
 - **The server is checked too**: its host key is pinned in `DEPLOY_KNOWN_HOSTS`.
 
 ## One-time setup
+
+`cumulus.tdlx.nl` is not in public DNS. The commands below expect an entry for it
+in `~/.ssh/config` with the address; GitHub gets the address as `DEPLOY_HOST`.
 
 The same steps work for another repo. Give every repo its own key, its own copy
 of the script and its own `production` environment.
@@ -62,12 +65,14 @@ of the script and its own `production` environment.
    gh api -X POST $R/environments/production/deployment-branch-policies -f name=main -f type=branch
    gh secret set DEPLOY_SSH_KEY --env production < deploy_key
    ssh-keygen -F cumulus.tdlx.nl | grep ssh-ed25519 | gh secret set DEPLOY_KNOWN_HOSTS --env production
+   gh secret set DEPLOY_HOST --env production --body '<address of the server>'
    ```
 
    Compare that host key with `/etc/ssh/ssh_host_ed25519_key.pub` on the server.
 
-4. **Test, then delete both key files.** The first command must deploy (or say
-   "nothing to deploy"); the second must do the same and not print a user id:
+4. **Test, then delete both key files.** Each command starts a real deploy of
+   `main`, or says "nothing to deploy" when the server is up to date. The second
+   must do the same as the first and not print a user id:
 
    ```bash
    ssh -i ./deploy_key -o IdentitiesOnly=yes cumulus@cumulus.tdlx.nl

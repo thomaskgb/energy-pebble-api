@@ -23,7 +23,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Only main may use this environment, and the two secrets below exist only
+    # Only main may use this environment, and the secrets below exist only
     # in it. Workflows from forks or other branches never receive them.
     environment:
       name: production
@@ -33,6 +33,9 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          # The address: cumulus.tdlx.nl is not in public DNS. The host key is
+          # still checked under that name (HostKeyAlias).
+          HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
           # The files go away with the runner, which serves this one job only.
           umask 077
@@ -44,7 +47,7 @@ jobs:
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            -o HostKeyAlias=cumulus.tdlx.nl \
             -o ConnectTimeout=20 \
-            -o ConnectionAttempts=3 \
             -o ServerAliveInterval=30 \
-            cumulus@cumulus.tdlx.nl
+            "cumulus@$HOST"
