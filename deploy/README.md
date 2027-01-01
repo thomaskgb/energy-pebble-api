@@ -1,53 +1,91 @@
 # Auto-deploy to cumulus
 
-When a PR is merged to `main`, GitHub Actions runs [`deploy.sh`](deploy.sh) on a
-**self-hosted runner installed on cumulus**. The runner connects *outbound* to
-GitHub, so no inbound ports are opened and no SSH key or server credential is
-stored in GitHub.
+When a PR is merged to `main`, a **GitHub-hosted** runner connects to cumulus
+over SSH. The key it uses can do one thing there: run the installed copy of
+[`ssh-deploy.sh`](ssh-deploy.sh), which runs [`deploy.sh`](deploy.sh) for `main`.
 
 ```
-PR merged → push to main → GitHub Actions → self-hosted runner on cumulus
-          → git fetch + reset --hard origin/main → docker compose up -d --build
-          → health check (rollback on failure)
+PR merged -> push to main -> GitHub-hosted runner -> ssh cumulus (forced command)
+          -> git fetch + reset --hard origin/main -> docker compose up -d --build
+          -> health check (rollback on failure)
 ```
 
-## One-time setup on cumulus
+Until January 2027 this ran on a self-hosted runner on cumulus. This repo is
+public, and a pull request from a fork can bring its own workflow that asks for
+such a runner, so one wrong "Approve and run" click would have handed over the
+server. Do not register a self-hosted runner for this repo again.
 
-### 1. Install the runner
+## How it is locked down
 
-In GitHub: **Settings → Actions → Runners → New self-hosted runner** (Linux/x64)
-and follow the shown commands. When it asks for labels, add **`cumulus`** (the
-workflow targets `runs-on: [self-hosted, cumulus]`).
+- **The key** is listed in `~cumulus/.ssh/authorized_keys` with
+  `restrict,command="..."`. `restrict` turns off port, agent and X11 forwarding,
+  the terminal and `~/.ssh/rc`. The forced command runs whatever the client asks.
+- **The script** reads no arguments, no stdin and no `SSH_ORIGINAL_COMMAND`.
+  Someone who steals the key can start a deploy of `main`, nothing else.
+- **The secrets** `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` belong to the GitHub
+  environment `production`, which only the branch `main` may use.
+- **The server is checked too**: its host key is pinned in `DEPLOY_KNOWN_HOSTS`.
 
-Run it as the `cumulus` user (or whoever owns the production checkout and can run
-`docker`), then install it as a service so it survives reboots:
+## One-time setup
 
-```bash
-sudo ./svc.sh install cumulus
-sudo ./svc.sh start
-```
+The same steps work for another repo. Give every repo its own key, its own copy
+of the script and its own `production` environment.
 
-Confirm the runner shows **Idle** under Settings → Actions → Runners.
+1. **Script.** Copy `deploy/ssh-deploy.sh`, set `NAME`, `DEPLOY_DIR` and
+   `DEPLOY_BRANCH` at the top, and install it outside the checkout:
 
-### 2. Point the deploy at your live checkout
+   ```bash
+   scp deploy/ssh-deploy.sh cumulus@cumulus.tdlx.nl:.local/bin/deploy-energy-pebble-api
+   ```
 
-`deploy.sh` deploys into `DEPLOY_DIR`, the directory the compose stack actually
-runs from (where `docker-compose.yml` and the `../cumulus/edge` sibling live).
-The default is `/home/cumulus/github/energy-pebble-api`. If yours differs, set a
-repo **Variable** (not a secret): Settings → Secrets and variables → Actions →
-Variables → **`DEPLOY_DIR`** = your path.
+   The repo needs its own `deploy/deploy.sh`, and `DEPLOY_DIR` must be a checkout
+   that can `git fetch` by itself. The user must be able to run `docker`.
 
-Make sure that checkout is clean and on `main` before the first run (the script
-does `git reset --hard`, which discards tracked-file changes; runtime state under
-`data/` and the `../cumulus/edge` secrets are gitignored and preserved).
+2. **Key.** Make a key without a passphrase, for this purpose only, and add one
+   line to `~/.ssh/authorized_keys` on the server. Keep a second SSH session open
+   while you do this.
 
-### 3. Ensure the runner user can build
+   ```bash
+   ssh-keygen -t ed25519 -N '' -C gh-actions-energy-pebble-api -f ./deploy_key
+   ```
 
-The runner user must be able to run `docker` and `docker compose` without sudo:
+   ```
+   restrict,command="/home/cumulus/.local/bin/deploy-energy-pebble-api" ssh-ed25519 AAAA... gh-actions-energy-pebble-api
+   ```
 
-```bash
-sudo usermod -aG docker cumulus   # then re-login / restart the runner service
-```
+3. **GitHub.** Create the environment, allow only `main`, store the secrets:
+
+   ```bash
+   R=repos/thomaskgb/energy-pebble-api
+   echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
+     gh api -X PUT $R/environments/production --input -
+   gh api -X POST $R/environments/production/deployment-branch-policies -f name=main -f type=branch
+   gh secret set DEPLOY_SSH_KEY --env production < deploy_key
+   ssh-keygen -F cumulus.tdlx.nl | grep ssh-ed25519 | gh secret set DEPLOY_KNOWN_HOSTS --env production
+   ```
+
+   Compare that host key with `/etc/ssh/ssh_host_ed25519_key.pub` on the server.
+
+4. **Test, then delete both key files.** The first command must deploy (or say
+   "nothing to deploy"); the second must do the same and not print a user id:
+
+   ```bash
+   ssh -i ./deploy_key -o IdentitiesOnly=yes cumulus@cumulus.tdlx.nl
+   ssh -i ./deploy_key -o IdentitiesOnly=yes cumulus@cumulus.tdlx.nl id
+   ```
+
+5. **Workflow.** Copy `.github/workflows/deploy.yml` and change the site URL.
+
+The installed script does not update itself. After a change to `ssh-deploy.sh`,
+repeat step 1. Changes to `deploy.sh` need nothing: it is read from `main` on
+every deploy.
+
+`deploy.sh` does `git reset --hard`, which discards changes to tracked files in
+`DEPLOY_DIR`. Runtime state under `data/` and the `../cumulus/edge` secrets are
+gitignored and stay.
+
+**To replace the key**, repeat steps 2 to 4 and take out the old line. **To stop
+all deploys**, take out the line.
 
 ## Behaviour notes
 
@@ -60,8 +98,12 @@ sudo usermod -aG docker cumulus   # then re-login / restart the runner service
 - **Rollback:** if the API doesn't answer `GET /api/sample` within ~60s after
   restart, the script resets to the previous commit and rebuilds, then fails the
   job so you get a red ❌ on the merge.
-- **Manual run:** `DEPLOY_DIR=/your/path ./deploy/deploy.sh` on the server does
-  the same thing outside CI.
+- **Logs:** each deploy is logged on the server in
+  `~/.local/state/deploy/energy-pebble-api/`.
+- **Dropped connection:** the deploy on the server runs on to its end. The
+  GitHub job turns red; read the log on the server for the real result.
+- **Manual run:** `~/.local/bin/deploy-energy-pebble-api` on the server does the
+  same thing outside CI.
 
 ## Security note
 

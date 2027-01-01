@@ -1,6 +1,6 @@
 name: tests
 
-# Runs on GitHub-hosted runners (not the cumulus deploy runner). Gates PRs into
+# Runs on GitHub-hosted runners. Gates PRs into
 # main once branch protection requires the `signing-tests` check.
 on:
   pull_request:

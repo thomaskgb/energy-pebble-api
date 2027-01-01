@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
 # Pull the latest main and (re)start the Energy Pebble stack on cumulus.
-# Invoked by .github/workflows/deploy.yml on the self-hosted runner, but also
-# safe to run by hand on the server:  DEPLOY_DIR=/path ./deploy/deploy.sh
+# Invoked over SSH by .github/workflows/deploy.yml, through deploy/ssh-deploy.sh.
+# To deploy by hand, run the installed copy of that script on the server.
 #
-# It operates on the LIVE production checkout ($DEPLOY_DIR), which is separate
-# from the runner's own workspace.
+# It operates on the LIVE production checkout ($DEPLOY_DIR) and resets it, so do
+# not run the copy inside that checkout: it would replace itself mid-run.
 set -euo pipefail
 
 DEPLOY_DIR="${DEPLOY_DIR:-/home/cumulus/github/energy-pebble-api}"
