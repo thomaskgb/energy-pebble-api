@@ -249,6 +249,11 @@ The system uses a commitment-based approach to ensure color stability:
 docker compose up -d
 ```
 
+A push to `main` deploys to production: a GitHub-hosted runner connects to
+cumulus with an SSH key whose forced command is the installed copy of
+`deploy/ssh-deploy.sh`. This repo is public, so never register a self-hosted
+runner for it. Setup, and reuse by another repo: `deploy/README.md`.
+
 ### Static asset caching
 Our own HTML, CSS and JS carry no version in their filenames, so Caddy serves
 them with `Cache-Control: no-cache`; they revalidate against an ETag, which

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
 # Pull the latest main and (re)start the Energy Pebble stack on cumulus.
-# Invoked by .github/workflows/deploy.yml on the self-hosted runner, but also
-# safe to run by hand on the server:  DEPLOY_DIR=/path ./deploy/deploy.sh
+# Invoked over SSH by .github/workflows/deploy.yml, through deploy/ssh-deploy.sh.
+# To deploy by hand, run the installed copy of that script on the server.
 #
-# It operates on the LIVE production checkout ($DEPLOY_DIR), which is separate
-# from the runner's own workspace.
+# It operates on the LIVE production checkout ($DEPLOY_DIR) and resets it, so do
+# not run the copy inside that checkout: it would replace itself mid-run.
 set -euo pipefail
 
 DEPLOY_DIR="${DEPLOY_DIR:-/home/cumulus/github/energy-pebble-api}"
@@ -30,18 +30,22 @@ cd "$DEPLOY_DIR"
 log "Updating $DEPLOY_DIR to origin/$DEPLOY_BRANCH"
 PREV_SHA="$(git rev-parse HEAD)"
 git fetch --prune origin "$DEPLOY_BRANCH"
+NEW_SHA="$(git rev-parse "origin/$DEPLOY_BRANCH")"
+
+# Before the reset, not after: the reset drops the ?v= stamps written below, so
+# a run with nothing to deploy would leave the live pages on the old markers.
+if [ "$PREV_SHA" = "$NEW_SHA" ]; then
+  log "Already at $NEW_SHA, nothing to deploy"
+  exit 0
+fi
+
 # Hard reset so the deploy can never stall on a merge conflict. Tracked files
 # are replaced; runtime state (data/, ../cumulus/edge secrets) is gitignored
 # and untouched. If you keep manual hotfixes on the server, commit them first.
 git checkout "$DEPLOY_BRANCH"
 git reset --hard "origin/$DEPLOY_BRANCH"
-NEW_SHA="$(git rev-parse HEAD)"
 SHORT_SHA="$(git rev-parse --short HEAD)"
 
-if [ "$PREV_SHA" = "$NEW_SHA" ]; then
-  log "Already at $NEW_SHA, nothing to deploy"
-  exit 0
-fi
 log "Deploying $PREV_SHA → $NEW_SHA"
 git --no-pager log --oneline "$PREV_SHA..$NEW_SHA" | sed 's/^/    /' || true
 
