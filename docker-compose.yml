@@ -40,6 +40,17 @@ services:
     labels:
       - "traefik.enable=true"
 
+      # ---- Identity headers --------------------------------------------
+      # main.py takes Remote-User and Remote-Groups as proof of who is calling.
+      # Authelia sets them on the routers below that carry authelia@file. On
+      # every other router they can only come from the visitor, so they are
+      # removed (an empty value removes the header). Every router of this
+      # service needs one of the two; tests/test_identity_headers.py checks.
+      - "traefik.http.middlewares.energypebble-strip-identity.headers.customrequestheaders.Remote-User="
+      - "traefik.http.middlewares.energypebble-strip-identity.headers.customrequestheaders.Remote-Groups="
+      - "traefik.http.middlewares.energypebble-strip-identity.headers.customrequestheaders.Remote-Name="
+      - "traefik.http.middlewares.energypebble-strip-identity.headers.customrequestheaders.Remote-Email="
+
       # ---- Protected API (browser session required) --------------------
       # Listed positively rather than as "all of /api/firmware except
       # upload": the blanket prefix used to swallow the device-facing
@@ -57,7 +68,7 @@ services:
       - "traefik.http.routers.energypebble-api-test.rule=Host(`energypebble.tdlx.nl`) && PathPrefix(`/api/test`)"
       - "traefik.http.routers.energypebble-api-test.entrypoints=websecure"
       - "traefik.http.routers.energypebble-api-test.priority=20"
-      - "traefik.http.routers.energypebble-api-test.middlewares=block-internal@file"
+      - "traefik.http.routers.energypebble-api-test.middlewares=block-internal@file,energypebble-strip-identity@docker"
       - "traefik.http.routers.energypebble-api-test.service=energypebble-api"
 
       # ---- Firmware upload (CI) ---------------------------------------
@@ -66,27 +77,28 @@ services:
       - "traefik.http.routers.energypebble-firmware-upload.rule=Host(`energypebble.tdlx.nl`) && Path(`/api/firmware/upload`)"
       - "traefik.http.routers.energypebble-firmware-upload.entrypoints=websecure"
       - "traefik.http.routers.energypebble-firmware-upload.priority=16"
-      - "traefik.http.routers.energypebble-firmware-upload.middlewares=real-ip@file"
+      - "traefik.http.routers.energypebble-firmware-upload.middlewares=energypebble-strip-identity@docker,real-ip@file"
       - "traefik.http.routers.energypebble-firmware-upload.service=energypebble-api"
 
       # ---- Firmware binary download (devices) -------------------------
       - "traefik.http.routers.energypebble-firmware.rule=Host(`energypebble.tdlx.nl`) && PathPrefix(`/firmware`)"
       - "traefik.http.routers.energypebble-firmware.entrypoints=websecure"
       - "traefik.http.routers.energypebble-firmware.priority=12"
-      - "traefik.http.routers.energypebble-firmware.middlewares=real-ip@file"
+      - "traefik.http.routers.energypebble-firmware.middlewares=energypebble-strip-identity@docker,real-ip@file"
       - "traefik.http.routers.energypebble-firmware.service=energypebble-api"
 
       # ---- Docs / OpenAPI ---------------------------------------------
       - "traefik.http.routers.energypebble-docs.rule=Host(`energypebble.tdlx.nl`) && (PathPrefix(`/docs`) || Path(`/openapi.json`))"
       - "traefik.http.routers.energypebble-docs.entrypoints=websecure"
       - "traefik.http.routers.energypebble-docs.priority=10"
+      - "traefik.http.routers.energypebble-docs.middlewares=energypebble-strip-identity@docker"
       - "traefik.http.routers.energypebble-docs.service=energypebble-api"
 
       # ---- Public API: colour codes, OTA check/status, samples --------
       - "traefik.http.routers.energypebble-api.rule=Host(`energypebble.tdlx.nl`) && PathPrefix(`/api`)"
       - "traefik.http.routers.energypebble-api.entrypoints=websecure"
       - "traefik.http.routers.energypebble-api.priority=5"
-      - "traefik.http.routers.energypebble-api.middlewares=real-ip@file"
+      - "traefik.http.routers.energypebble-api.middlewares=energypebble-strip-identity@docker,real-ip@file"
       - "traefik.http.routers.energypebble-api.service=energypebble-api"
 
       - "traefik.http.services.energypebble-api.loadbalancer.server.port=8000"

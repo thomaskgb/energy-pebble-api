@@ -21,6 +21,8 @@ jobs:
         run: python tests/test_firmware_signing.py
       - name: Firmware upload + OTA signing integration tests
         run: python tests/test_firmware_upload_signing.py
+      - name: Identity headers are never taken from a visitor
+        run: python tests/test_identity_headers.py
 
   # Guards the interface translations: catches a string added to a page without
   # a matching nl/fr entry (which would silently render in English), a key used
